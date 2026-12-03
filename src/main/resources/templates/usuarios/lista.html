@@ -45,7 +45,11 @@
                         <tbody>
                         <tr th:each="u : ${usuarios}">
                             <td class="fw-semibold" th:text="${u.nome}"></td>
-                            <td><code th:text="${u.username}"></code></td>
+                            <td>
+                                <code th:text="${u.username}"></code>
+                                <span th:if="${u.origem != null and u.origem.name() == 'REDE'}"
+                                      class="status-pill status-aprovado ms-1" title="Entra com o usuário e a senha da rede (AD)">Rede</span>
+                            </td>
                             <td>
                                 <span class="badge"
                                       th:classappend="${u.perfil.name() == 'ADMIN'} ? 'bg-primary' : 'bg-secondary'"

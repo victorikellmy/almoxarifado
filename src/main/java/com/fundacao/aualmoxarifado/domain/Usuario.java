@@ -60,6 +60,15 @@ public class Usuario {
     @Builder.Default
     private Boolean ativo = true;
 
+    /**
+     * De onde vem a senha: LOCAL (hash BCrypt em {@link #senhaHash}) ou REDE (usuário e
+     * senha do AD da Fundação; {@code senhaHash} guarda só um marcador que nunca confere).
+     */
+    @Enumerated(EnumType.STRING)
+    @Column(nullable = false, length = 10)
+    @Builder.Default
+    private OrigemUsuario origem = OrigemUsuario.LOCAL;
+
     @Column(nullable = false, updatable = false)
     @Builder.Default
     private LocalDateTime criadoEm = LocalDateTime.now();
@@ -76,6 +85,9 @@ public class Usuario {
         }
         if (perfil == null) {
             perfil = PerfilUsuario.PADRAO;
+        }
+        if (origem == null) {
+            origem = OrigemUsuario.LOCAL;
         }
         if (criadoEm == null) {
             criadoEm = LocalDateTime.now();

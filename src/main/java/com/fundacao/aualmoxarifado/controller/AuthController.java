@@ -26,7 +26,9 @@ public class AuthController {
     private final UsuarioService usuarioService;
 
     @GetMapping("/minha-conta/senha")
-    public String formTrocarSenha(Model model) {
+    public String formTrocarSenha(Model model, Authentication authentication) {
+        // Conta da rede: a senha é a do Windows e não é trocada aqui.
+        model.addAttribute("contaDaRede", usuarioService.ehContaDaRede(authentication.getName()));
         if (!model.containsAttribute("form")) {
             model.addAttribute("form", new TrocarSenhaRequest("", "", ""));
         }
@@ -42,7 +44,9 @@ public class AuthController {
     public String trocarSenha(Authentication authentication,
                               @Valid @ModelAttribute("form") TrocarSenhaRequest form,
                               BindingResult br,
+                              Model model,
                               RedirectAttributes ra) {
+        model.addAttribute("contaDaRede", usuarioService.ehContaDaRede(authentication.getName()));
         if (br.hasErrors()) {
             return "auth/trocar-senha";
         }

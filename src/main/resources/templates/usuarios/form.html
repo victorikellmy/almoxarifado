@@ -48,6 +48,22 @@
                     </div>
 
                     <div class="col-md-6">
+                        <label class="form-label" for="origem">Senha de acesso</label>
+                        <select class="form-select" id="origem" th:field="*{origem}">
+                            <option th:each="o : ${origens}" th:value="${o.name()}"
+                                    th:text="${o.name() == 'REDE'} ? 'Senha da rede (AD)' : 'Senha própria do sistema'"
+                                    th:disabled="${o.name() == 'REDE' and !adHabilitado and (usuario.origem == null or usuario.origem.name() != 'REDE')}"></option>
+                        </select>
+                        <div class="form-text" th:if="${adHabilitado}">
+                            <strong>Senha da rede</strong>: a pessoa entra com o mesmo usuário e senha do Windows.
+                            O login acima tem de ser igual ao da rede.
+                        </div>
+                        <div class="form-text" th:unless="${adHabilitado}">
+                            O login pela rede (AD) está desligado neste ambiente.
+                        </div>
+                    </div>
+
+                    <div class="col-md-6" id="campo-senha">
                         <label class="form-label" for="senhaNova"
                                th:text="${ehNovo} ? 'Senha' : 'Nova senha (opcional)'">Senha</label>
                         <input type="password" class="form-control" id="senhaNova" name="senhaNova"
@@ -72,6 +88,24 @@
         </div>
     </main>
 </div>
+<script>
+    /* Conta da rede não tem senha no sistema: esconde o campo e tira a obrigatoriedade. */
+    (function () {
+        var origem = document.getElementById('origem');
+        var campo = document.getElementById('campo-senha');
+        var senha = document.getElementById('senhaNova');
+        if (!origem || !campo || !senha) return;
+        var obrigatoria = senha.required;
+        function aplicar() {
+            var rede = origem.value === 'REDE';
+            campo.classList.toggle('d-none', rede);
+            senha.disabled = rede;
+            senha.required = !rede && obrigatoria;
+        }
+        origem.addEventListener('change', aplicar);
+        aplicar();
+    })();
+</script>
 <th:block th:replace="~{fragments/layout :: scripts}"></th:block>
 </body>
 </html>

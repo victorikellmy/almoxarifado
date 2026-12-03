@@ -73,6 +73,15 @@ selects e na API (`/api/setores` passou a devolver `organizacao` e `nomeCompleto
 cadastrados sem pessoas (responsável opcional). A migration V5 carrega os 13 setores da FPTO e os 9 do
 FA-Saúde, espelhando os grupos de rede do servidor de arquivos.
 
+## Login pela rede (AD FPTO.LOCAL)
+
+Com `AD_HABILITADO=true` o login (site e Basic da API) aceita o usuário e a senha da rede da
+Fundação, conferidos no Samba AD `dc01.fpto.local` (192.168.13.40, LDAPS). O AD só confere a
+senha: quem entra e com qual perfil é o cadastro de **Usuários** (conta com "Senha da rede").
+`victorikellmy` vem liberado como Administrador (`AD_ADMINISTRADORES`); os demais são liberados
+um a um em Usuários › Novo. O `admin` local continua como conta de emergência (`AD_SOMENTE_LOCAL`).
+Configuração, certificado e passo a passo: [docs/LOGIN_REDE.md](docs/LOGIN_REDE.md).
+
 ## Visual: FPTO Design System
 
 A interface segue o design system dos sistemas internos da FPTO (`TI-docs/Sistemas/Padronizaçao/`,

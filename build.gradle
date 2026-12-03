@@ -48,6 +48,10 @@ dependencies {
     implementation 'org.springframework.boot:spring-boot-starter-security'
     implementation 'org.thymeleaf.extras:thymeleaf-extras-springsecurity6'
 
+    // Login pela rede da Fundação (AD FPTO.LOCAL): bind LDAP para conferir a senha.
+    // O servidor LDAP em memória do mesmo pacote é usado nos testes.
+    implementation 'com.unboundid:unboundid-ldapsdk:7.0.1'
+
     // ---------- Leitura do PDF da Parte/Oficio em "Nova pre-compra" ----------
     // PDFBox extrai o texto; o SDK da Anthropic e a leitura assistida por IA
     // (opcional: compras.ia.habilitada=true + ANTHROPIC_API_KEY) para PDFs escaneados.

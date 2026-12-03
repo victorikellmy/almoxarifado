@@ -36,6 +36,20 @@
         <p class="login-subtitle">Fundação Pró-Tocantins · acesso restrito</p>
     </div>
 
+    <div th:if="${param.naoLiberado}" class="alert alert-warning d-flex align-items-start gap-2" role="alert">
+        <i class="bi bi-person-lock"></i>
+        <span>Usuário e senha da rede conferem, mas o acesso ao Almoxarifado ainda não foi liberado para esta conta.
+              Solicite a liberação ao administrador do sistema.</span>
+    </div>
+    <div th:if="${param.rede}" class="alert alert-warning d-flex align-items-start gap-2" role="alert">
+        <i class="bi bi-hdd-network"></i>
+        <span>Não foi possível conferir a senha na rede da Fundação agora. Tente novamente em instantes.</span>
+    </div>
+    <div th:if="${param.expirado}" class="alert alert-info d-flex align-items-start gap-2" role="status">
+        <i class="bi bi-clock-history"></i>
+        <span>Sessão encerrada porque a conta entrou em outro lugar. Entre novamente.</span>
+    </div>
+
     <div th:if="${param.erro}" class="alert alert-danger d-flex align-items-center gap-2" role="alert">
         <i class="bi bi-x-circle"></i>
         <span>Usuário ou senha inválidos, ou conta desativada.</span>
@@ -50,6 +64,7 @@
             <label class="form-label" for="username">Usuário</label>
             <input type="text" class="form-control" id="username" name="username"
                    autocomplete="username" autofocus required>
+            <div class="form-text" th:if="${loginPelaRede}">O mesmo usuário e senha do computador (rede da Fundação).</div>
         </div>
         <div class="mb-4">
             <label class="form-label" for="password">Senha</label>

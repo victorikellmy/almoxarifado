@@ -23,6 +23,7 @@ import org.springframework.web.servlet.mvc.support.RedirectAttributes;
 public class UsuarioController {
 
     private final UsuarioService usuarioService;
+    private final com.fundacao.aualmoxarifado.config.AdProperties ad;
 
     /**
      * Segurança do binding: impede que um POST malicioso injete senhaHash,
@@ -37,6 +38,7 @@ public class UsuarioController {
     @GetMapping
     public String listar(Model model) {
         model.addAttribute("usuarios", usuarioService.listar());
+        model.addAttribute("adHabilitado", ad.habilitado());
         return "usuarios/lista";
     }
 
@@ -102,5 +104,7 @@ public class UsuarioController {
     private void prepararForm(Model model, boolean ehNovo) {
         model.addAttribute("perfis", PerfilUsuario.values());
         model.addAttribute("ehNovo", ehNovo);
+        model.addAttribute("origens", com.fundacao.aualmoxarifado.domain.OrigemUsuario.values());
+        model.addAttribute("adHabilitado", ad.habilitado());
     }
 }

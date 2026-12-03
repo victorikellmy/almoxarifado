@@ -1,5 +1,10 @@
 package com.fundacao.aualmoxarifado.service;
 
+import com.fundacao.aualmoxarifado.config.AdProperties;
+import com.fundacao.aualmoxarifado.domain.OrigemUsuario;
+import com.fundacao.aualmoxarifado.security.ContaNaoLiberadaException;
+import com.fundacao.aualmoxarifado.service.rede.DiretorioAd.ContaAd;
+
 import com.fundacao.aualmoxarifado.domain.PerfilUsuario;
 import com.fundacao.aualmoxarifado.domain.Usuario;
 import com.fundacao.aualmoxarifado.dto.request.TrocarSenhaRequest;
@@ -30,8 +35,15 @@ public class UsuarioService implements UserDetailsService {
 
     public static final int TAMANHO_MINIMO_SENHA = 6;
 
+    /**
+     * Marcador gravado em {@code senha_hash} das contas da rede: não é um hash BCrypt,
+     * então nunca confere no login local — a senha dessas contas só é conferida no AD.
+     */
+    public static final String SENHA_DA_REDE = "{rede}";
+
     private final UsuarioRepository usuarioRepository;
     private final PasswordEncoder passwordEncoder;
+    private final AdProperties ad;
 
     // =====================================================================
     // Spring Security
@@ -82,13 +94,22 @@ public class UsuarioService implements UserDetailsService {
             }
         });
 
+        OrigemUsuario origemAnterior = null;
         if (ehNovo) {
-            if (senhaNova == null || senhaNova.isBlank()) {
+            if (usuario.getOrigem() == null) {
+                usuario.setOrigem(OrigemUsuario.LOCAL);
+            }
+            // Conta da rede não tem senha no sistema: a do Windows é conferida no AD.
+            if (usuario.getOrigem() == OrigemUsuario.LOCAL && (senhaNova == null || senhaNova.isBlank())) {
                 throw new IllegalArgumentException("Informe a senha do novo usuário.");
             }
             usuario.setAtivo(true);
         } else {
             Usuario atual = buscar(usuario.getId());
+            origemAnterior = atual.getOrigem();
+            if (usuario.getOrigem() == null) {
+                usuario.setOrigem(atual.getOrigem());
+            }
             // Campos que o formulário não controla são preservados do banco.
             usuario.setSenhaHash(atual.getSenhaHash());
             usuario.setAtivo(atual.getAtivo());
@@ -104,9 +125,18 @@ public class UsuarioService implements UserDetailsService {
             }
         }
 
-        if (senhaNova != null && !senhaNova.isBlank()) {
+        if (usuario.getOrigem() == OrigemUsuario.REDE) {
+            if (origemAnterior != OrigemUsuario.REDE && !ad.habilitado()) {
+                throw new IllegalStateException(
+                        "O login pela rede (AD) está desligado neste ambiente (AD_HABILITADO).");
+            }
+            usuario.setSenhaHash(SENHA_DA_REDE);
+        } else if (senhaNova != null && !senhaNova.isBlank()) {
             validarSenha(senhaNova);
             usuario.setSenhaHash(passwordEncoder.encode(senhaNova));
+        } else if (origemAnterior == OrigemUsuario.REDE) {
+            throw new IllegalArgumentException(
+                    "Informe uma senha: a conta deixará de usar a senha da rede.");
         }
 
         return usuarioRepository.save(usuario);
@@ -144,6 +174,10 @@ public class UsuarioService implements UserDetailsService {
         Usuario u = usuarioRepository.findByUsernameIgnoreCase(username)
                 .orElseThrow(() -> new IllegalArgumentException("Usuário não encontrado."));
 
+        if (u.getOrigem() == OrigemUsuario.REDE) {
+            throw new IllegalArgumentException(
+                    "Esta conta usa a senha da rede. Troque-a no Windows (Ctrl+Alt+Del, Alterar uma senha).");
+        }
         if (!passwordEncoder.matches(req.senhaAtual(), u.getSenhaHash())) {
             throw new IllegalArgumentException("Senha atual incorreta.");
         }
@@ -154,6 +188,63 @@ public class UsuarioService implements UserDetailsService {
 
         u.setSenhaHash(passwordEncoder.encode(req.novaSenha()));
         usuarioRepository.save(u);
+    }
+
+    // =====================================================================
+    // Login pela rede (AD)
+    // =====================================================================
+
+    /** A conta usa a senha da rede (AD)? Usado pela tela "Alterar senha". */
+    public boolean ehContaDaRede(String username) {
+        return usuarioRepository.findByUsernameIgnoreCase(username)
+                .map(u -> u.getOrigem() == OrigemUsuario.REDE)
+                .orElse(false);
+    }
+
+    /**
+     * Chamado pelo {@code RedeAuthenticationProvider} depois que o AD conferiu a senha.
+     * O AD autentica; QUEM entra é decidido aqui, pelo cadastro do Almoxarifado:
+     *
+     * <ul>
+     *   <li>Cadastro existente → entra com o perfil dele. Se ainda era LOCAL, passa a
+     *       ser da rede (a senha antiga do sistema deixa de valer).</li>
+     *   <li>Sem cadastro, mas listado em {@code app.ad.administradores} → criado como ADMIN.</li>
+     *   <li>Sem cadastro → {@link ContaNaoLiberadaException}: o administrador precisa
+     *       liberar a pessoa em Usuários.</li>
+     * </ul>
+     */
+    @Transactional
+    public Usuario registrarLoginDaRede(ContaAd conta) {
+        String login = conta.login().toLowerCase(Locale.ROOT);
+        Usuario u = usuarioRepository.findByUsernameIgnoreCase(login).orElse(null);
+        boolean mudou = false;
+        if (u == null) {
+            if (!ad.administradores().contains(login)) {
+                throw new ContaNaoLiberadaException(login);
+            }
+            u = Usuario.builder()
+                    .nome(login)
+                    .username(login)
+                    .senhaHash(SENHA_DA_REDE)
+                    .origem(OrigemUsuario.REDE)
+                    .perfil(PerfilUsuario.ADMIN)
+                    .ativo(true)
+                    .build();
+            mudou = true;
+        }
+        if (u.getOrigem() != OrigemUsuario.REDE) {
+            u.setOrigem(OrigemUsuario.REDE);
+            u.setSenhaHash(SENHA_DA_REDE);
+            mudou = true;
+        }
+        // Nome ainda provisório (igual ao login): aproveita o nome completo do AD.
+        String nomeAd = conta.nome() == null ? null : conta.nome().trim();
+        if (nomeAd != null && !nomeAd.isEmpty()
+                && (u.getNome() == null || u.getNome().isBlank() || u.getNome().equalsIgnoreCase(u.getUsername()))) {
+            u.setNome(nomeAd.length() > 120 ? nomeAd.substring(0, 120) : nomeAd);
+            mudou = true;
+        }
+        return mudou ? usuarioRepository.save(u) : u;
     }
 
     private void validarSenha(String senha) {

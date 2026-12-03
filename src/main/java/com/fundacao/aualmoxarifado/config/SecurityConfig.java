@@ -1,5 +1,18 @@
 package com.fundacao.aualmoxarifado.config;
 
+import com.fundacao.aualmoxarifado.repository.UsuarioRepository;
+import com.fundacao.aualmoxarifado.security.ContaNaoLiberadaException;
+import com.fundacao.aualmoxarifado.security.RedeAuthenticationProvider;
+import com.fundacao.aualmoxarifado.service.UsuarioService;
+import com.fundacao.aualmoxarifado.service.rede.DiretorioAd;
+import org.springframework.beans.factory.ObjectProvider;
+import org.springframework.boot.context.properties.EnableConfigurationProperties;
+import org.springframework.security.authentication.AuthenticationEventPublisher;
+import org.springframework.security.authentication.AuthenticationManager;
+import org.springframework.security.authentication.InternalAuthenticationServiceException;
+import org.springframework.security.authentication.ProviderManager;
+import org.springframework.security.authentication.dao.DaoAuthenticationProvider;
+
 import com.fundacao.aualmoxarifado.security.ApiAuthenticationEntryPoint;
 import lombok.RequiredArgsConstructor;
 import org.springframework.beans.factory.annotation.Value;
@@ -45,6 +58,7 @@ import org.springframework.security.web.session.HttpSessionEventPublisher;
 @EnableWebSecurity
 @EnableMethodSecurity
 @RequiredArgsConstructor
+@EnableConfigurationProperties(AdProperties.class)
 public class SecurityConfig {
 
     private final ApiAuthenticationEntryPoint apiAuthenticationEntryPoint;
@@ -85,14 +99,40 @@ public class SecurityConfig {
                                  "/webjars/**", "/favicon.ico");
     }
 
+    /**
+     * Ordem dos provedores de login (vale para o formulário web e para o Basic da API):
+     *
+     *  1. {@link RedeAuthenticationProvider} — usuário e senha da rede (AD FPTO.LOCAL),
+     *     quando {@code app.ad.habilitado=true};
+     *  2. login local (hash BCrypt) — contas locais, como o admin de emergência.
+     *
+     * Declarar este bean desliga a configuração automática do Spring: as duas cadeias
+     * abaixo recebem o gerenciador explicitamente.
+     */
+    @Bean
+    public AuthenticationManager authenticationManager(UsuarioService usuarioService,
+                                                       PasswordEncoder passwordEncoder,
+                                                       DiretorioAd diretorio,
+                                                       UsuarioRepository usuarioRepository,
+                                                       ObjectProvider<AuthenticationEventPublisher> eventos) {
+        DaoAuthenticationProvider local = new DaoAuthenticationProvider(usuarioService);
+        local.setPasswordEncoder(passwordEncoder);
+        ProviderManager manager = new ProviderManager(
+                new RedeAuthenticationProvider(diretorio, usuarioService, usuarioRepository), local);
+        eventos.ifAvailable(manager::setAuthenticationEventPublisher);
+        return manager;
+    }
+
     // =========================================================================
     // Cadeia #1 — API REST (/api/**): Basic Auth, stateless, respostas JSON
     // =========================================================================
     @Bean
     @Order(1)
-    public SecurityFilterChain apiFilterChain(HttpSecurity http) throws Exception {
+    public SecurityFilterChain apiFilterChain(HttpSecurity http, AuthenticationManager authenticationManager) throws Exception {
         http
             .securityMatcher("/api/**")
+            // Mesmo gerenciador do formulário: o Basic do app também aceita a senha da rede.
+            .authenticationManager(authenticationManager)
             .csrf(AbstractHttpConfigurer::disable)
             .cors(Customizer.withDefaults())
             .sessionManagement(s -> s.sessionCreationPolicy(SessionCreationPolicy.STATELESS))
@@ -121,8 +161,9 @@ public class SecurityConfig {
     // =========================================================================
     @Bean
     @Order(2)
-    public SecurityFilterChain filterChain(HttpSecurity http) throws Exception {
+    public SecurityFilterChain filterChain(HttpSecurity http, AuthenticationManager authenticationManager) throws Exception {
         http
+            .authenticationManager(authenticationManager)
             .authorizeHttpRequests(auth -> auth
                     // Healthcheck do Docker/proxy: sem autenticação e sem
                     // detalhes de infra (show-details=never nas properties).
@@ -151,7 +192,14 @@ public class SecurityConfig {
             .formLogin(form -> form
                     .loginPage("/login")
                     .defaultSuccessUrl("/", false)
-                    .failureUrl("/login?erro")
+                    // Motivo da recusa vai na query string para a tela explicar o que fazer:
+                    // conta da rede ainda não liberada, AD fora do ar ou credencial inválida.
+                    .failureHandler((request, response, ex) -> {
+                        String motivo = ex instanceof ContaNaoLiberadaException ? "naoLiberado"
+                                : ex instanceof InternalAuthenticationServiceException ? "rede"
+                                : "erro";
+                        response.sendRedirect(request.getContextPath() + "/login?" + motivo);
+                    })
                     .permitAll()
             )
             // Logout: o default do Spring Security já é POST /logout com CSRF.
